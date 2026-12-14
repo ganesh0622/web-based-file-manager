@@ -2,6 +2,9 @@
 
 A single-user college project built with HTML, CSS, vanilla JavaScript and IndexedDB.
 
+![Folio workspace](preview.png)
+
+Press `/` to search. Use the sidebar to filter by file type and the toolbar to switch between list and grid views.
 ## Run locally
 
 From the project folder run `python3 -m http.server 8000 --bind 127.0.0.1` and visit http://localhost:8000 in a modern browser. Use localhost or HTTPS for crypto.randomUUID.
