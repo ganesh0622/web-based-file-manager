@@ -108,3 +108,16 @@ dialog :is(img,video,iframe,textarea,audio){width:100%;object-fit:contain;max-he
 dialog :is(iframe,textarea){height:55vh}
 textarea{border:1px solid #8886!important;line-height:1.6}
 @media(max-width:780px){.name{flex-basis:65%}article{justify-content:center}#note{padding:8px;font-size:13px}}
+.signedOut :is(aside,main),body:not(.signedOut) #auth{display:none}
+.signedOut{display:grid;min-height:100vh;place-items:center;background:radial-gradient(ellipse at top,#ff952833,transparent 70%),#f7f6f2}
+.dark.signedOut{background:#171819}
+#auth{width:min(400px,94vw);padding:34px;border:1px solid #8883;border-radius:22px;background:white;box-shadow:0 20px 70px #442d1810}
+.dark #auth{background:#232426}
+#auth strong{margin:0 0 35px}
+#auth label{display:block;margin:24px 0 8px}
+#auth input{display:block;width:100%;padding:13px;margin:8px 0;border-radius:9px;border:1px solid #9996;font:15px system-ui}
+#auth input:focus{outline:2px solid coral}
+#auth button{width:100%;margin-top:12px}
+#error{color:#d55631}
+#profile{max-width:150px;overflow:hidden;text-overflow:ellipsis;display:block;white-space:nowrap;margin-left:auto}
+@media(max-width:780px){header{flex-wrap:wrap}#profile{margin:0}}

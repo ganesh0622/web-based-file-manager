@@ -1,8 +1,19 @@
 @echo off
+setlocal
+cd /d "%~dp0" || exit /b 1
+if exist ".venv\Scripts\python.exe" goto install
 where py >nul 2>&1
 if errorlevel 1 (
-    python "%~dp0serve.py"
+    python -m venv .venv
 ) else (
-    py -3 "%~dp0serve.py"
+    py -3 -m venv .venv
 )
-if errorlevel 1 pause
+if errorlevel 1 goto failed
+:install
+".venv\Scripts\python.exe" -m pip install -r requirements.txt
+if errorlevel 1 goto failed
+".venv\Scripts\python.exe" serve.py
+if not errorlevel 1 exit /b
+:failed
+echo Check Python 3.10+ and internet access for first launch.
+pause

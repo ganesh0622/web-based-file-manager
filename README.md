@@ -1,17 +1,17 @@
 # Folio — Web-based file manager
 
-**[Build 006](#build-history)**
+**[Build 007](#build-history)**
 
-A single-user college project built with HTML, CSS, vanilla JavaScript and IndexedDB.
+A multi-user college project with Flask, SQLite and vanilla JavaScript.
 
 ![Folio workspace](preview.png)
 
 Press `/` to search. Use the sidebar to filter by file type and the toolbar to switch between list and grid views.
 ## Run locally
 
-Install Python 3.8 or newer and extract the entire project ZIP. On Windows, double-click `Start-Folio.bat`. On macOS or Linux, run `python3 serve.py` in the extracted folder. The launcher opens http://localhost:8000 automatically. Keep the terminal open while using Folio.
+Install Python 3.10 or newer and extract the entire project ZIP. On Windows, double-click `Start-Folio.bat`. On macOS or Linux, install dependencies with `python3 -m pip install -r requirements.txt` and run `python3 serve.py` in the extracted folder. The launcher opens http://localhost:8000 automatically. Keep the terminal open while using Folio.
 
-If you see “Directory listing for /”, press Ctrl+C in the old server terminal before launching Folio. The launcher serves only the four app files from its own folder.
+If you see “Directory listing for /”, press Ctrl+C in the old server terminal before launching Folio. The launcher serves only the app assets from its own folder.
 
 ## Demo
 
@@ -21,9 +21,8 @@ If you see “Directory listing for /”, press Ctrl+C in the old server termina
 
 ## Design and limits
 
-The HTTP server serves static assets only. Each IndexedDB record has a unique ID, parent folder ID, name, creation time, optional File object and star and trash flags. Folder deletion hides descendants until restoration. Permanent deletion removes the entire subtree in one transaction. Duplicate names are allowed.
 
-Data stays in the current browser profile and origin. Changing browser, hostname or port opens separate storage. Clearing site data or browser eviction can erase files. Keep backups. There is no login or device sync.
+Account data lives in ~/.folio/files.sqlite3 on the server computer. The 32 MB limit includes trash. Use the folder menu to set a password. Locks restrict app access. The database is not encrypted.
 
 ## Browser test
 
@@ -33,6 +32,7 @@ With Python installed, run `python -m pip install playwright`, then `python -m p
 
 | Build | Changes |
 | --- | --- |
+| 007 | Added accounts, private workspaces, profile editing and password-protected folders backed by Flask and SQLite. |
 | 006 | Added selection, cut, copy, paste, keyboard shortcuts, previews, text editing and ZIP tools. |
 | 005 | Added themes, file icons, storage meter, context menus, animated dialogs and notifications. |
 | 004 | Added a Windows launcher and a localhost server that serves only Folio assets. |

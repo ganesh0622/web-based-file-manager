@@ -4,6 +4,8 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Folio · File manager</title>
 <link rel="stylesheet" href="style.css">
+<body class="signedOut">
+<form id="auth"><strong><i></i>Folio</strong><h1>Sign in</h1><p>Your private file workspace</p><label>Username<input id="login" required maxlength="40" autocomplete="username"></label><label>Password<input type="password" id="password" required minlength="8" maxlength="128" placeholder="At least 8 characters" autocomplete="current-password"></label><button class="primary">Sign in</button><button type="button" id="toggle">Create account</button><p id="error" role="alert"></p></form>
 <aside>
 <strong><i></i>Folio</strong>
 <nav>
@@ -16,12 +18,12 @@
 <button data-tab="Images" data-icon="image">Images</button>
 <button data-tab="Media" data-icon="media">Media</button>
 </nav>
-<footer><b data-icon="disk">Local storage</b><progress id="meter" max="100" value="0"></progress><p id="usage"></p></footer>
+<footer><b data-icon="disk">Account storage</b><progress id="meter" max="100" value="0"></progress><p id="usage"></p></footer>
 </aside>
 <main>
 <header>
 <div data-icon="search"><input id="search" type="search" placeholder="Search files and folders" aria-label="Search files and folders"><kbd>/</kbd></div>
-<button id="theme"></button>
+<button id="profile">Profile</button><button id="theme"></button>
 </header>
 <section><h1 id="title"></h1><button id="note">New text</button><button id="create" data-icon="plus">New folder</button><button id="upload" data-icon="upload">Upload files</button><input hidden type="file" multiple id="picker"></section>
 <div id="crumbs"></div>

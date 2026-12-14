@@ -1,30 +1,89 @@
 'use strict';
 const $ = id => document.getElementById(id);
-let db, items = [], tab = 'My files', parentId = null;
-const openDB = indexedDB.open('folio', 1);
-openDB.onupgradeneeded = () => openDB.result.createObjectStore('items', {keyPath:'id'});
-openDB.onerror = () => alert('Enable browser storage and reload Folio.');
-openDB.onsuccess = () => {
-  db = openDB.result;
-  load();
-};
-function load() {
-  const request = db.transaction('items').objectStore('items').getAll();
-  request.onsuccess = () => {
-    items = request.result;
-    render();
-  };
-}
-function save(records, remove = false) {
-  const tx = db.transaction('items','readwrite');
-  const store = tx.objectStore('items');
-  for (const item of records) {
-    if (remove) store.delete(item.id);
-    else store.put(item);
+let db, items=[],tab='My files',parentId=null,revision,login;
+async function api(url,data){
+  const res=await fetch(url,data?{method:'POST',headers:{'Content-Type':'application/json','X-Folio':'1'},body:JSON.stringify(data)}:{});
+  if(res.status===401){
+    if(db) location.reload();
+    return null;
   }
-  tx.oncomplete = ()=>{load();toast('Changes saved')};
-  tx.onabort = () => alert('Could not save changes. Check available browser storage.');
+  if(!res.ok)throw Error((await res.json()).error||'Request failed');
+  return res.json();
 }
+window.addEventListener('unhandledrejection',e=>toast(e.reason.message));
+function unpack(x){
+  if(!x.file)return x;
+  const bytes=Uint8Array.from(atob(x.file.data),c=>c.charCodeAt(0));
+  return {...x,file:new File([bytes],x.name,{type:x.file.type})};
+}
+async function load(){
+  const data=await api('/state');
+  if(!data)return;
+  if(login&&login!==data.login)return location.reload();
+  db=true;
+  revision=data.revision;
+  login=data.login;
+  items=data.items.map(unpack);
+  if(!items.some(x=>x.id===parentId&&!x.locked))parentId=null;
+  $('profile').textContent=data.display;
+  $('meter').value=data.used/data.limit*100;
+  $('usage').textContent=bytes(data.used)+' of 32 MB';
+  document.body.classList.remove('signedOut');
+  render();
+}
+async function pack(x){
+  if(!x.file)return x;
+  const bytes=new Uint8Array(await x.file.arrayBuffer());
+  let binary='';
+  for(let i=0;i<bytes.length;i+=32768)binary+=String.fromCharCode(...bytes.subarray(i,i+32768));
+  return {...x,file:{type:x.file.type,data:btoa(binary)}};
+}
+async function mutate(payload){
+  await api('/change',{login,revision,...payload});
+  await load();
+  toast('Changes saved');
+}
+async function save(records, remove=false){
+  if(!remove&&records.reduce((sum,x)=>sum+(x.file?.size||0),0)>33554432)return toast('Selection exceeds 32 MB');
+  const version=revision;
+  const rows=remove?records.map(x=>({id:x.id})):await Promise.all(records.map(pack));
+  return mutate({action:remove?'remove':'save',records:rows,revision:version});
+}
+let register=false;
+$('toggle').onclick=()=>{
+  register=!register;
+  const label=register?'Create account':'Sign in';
+  $('auth').querySelector('h1').textContent=label;
+  $('auth').querySelector('.primary').textContent=label;
+  $('toggle').textContent=register?'Back to sign in':'Create account';
+  $('password').autocomplete=register?'new-password':'current-password';
+  $('error').textContent='';
+};
+$('auth').onsubmit=async e=>{
+  e.preventDefault();
+  try{
+    await api(register?'/auth/register':'/auth/login',{login:$('login').value,password:$('password').value});
+    $('password').value='';
+    await load();
+  }catch(error){$('error').textContent=error.message}
+};
+$('profile').onclick=()=>{
+  const modal=$('modal');
+  modal.replaceChildren(element('h2',$('profile').textContent),element('p','@'+login),
+    action('Edit display name',async()=>{
+      modal.close();
+      const display=await ask('Display name',$('profile').textContent);
+      if(display){await api('/auth/profile',{display});await load()}
+    }),action('Sign out',async()=>{await api('/auth/logout',{});location.reload()}));
+  modal.showModal();
+};
+async function protect(item,action){
+  const password=['unlock','protect'].includes(action)?await ask(action==='unlock'?'Folder password':'Set folder password (8+ characters)','','password','Continue'):'';
+  if(password===null)return;
+  await mutate({action,id:item.id,password});
+  if(action==='unlock')go('My files',item.id);
+}
+load();
 function make(name, file = null) {
   return {id:crypto.randomUUID(), name, file, parentId, time:Date.now()};
 }
@@ -89,8 +148,8 @@ function row(item) {
   if (file) el.firstChild.dataset.kind = file.type.split('/')[0];
   if (tab !== 'Trash') el.oncontextmenu = e=>context(e,item);
   const name = tab === 'Trash' ? element('div',item.name,'name') :
-    action(item.name, () => file ? preview(item) : go('My files',item.id),'plain name');
-  const detail = file ? bytes(file.size) : items.filter(x => x.parentId === item.id && !x.deleted).length+' items';
+    action(item.name, () => file ? preview(item) : item.locked ? protect(item,'unlock') : go('My files',item.id),'plain name');
+  const detail = item.locked ? 'Locked' : item.protected ? 'Unlocked' : file ? bytes(file.size) : items.filter(x => x.parentId === item.id && !x.deleted).length+' items';
   name.append(element('small',detail+'  ·  '+new Date(item.time).toLocaleDateString()));
   el.append(name);
   if(tab!=='Trash') selectable(el,item);
@@ -132,8 +191,6 @@ function render() {
     if ($('sort').value === 'Size') return (b.file?.size||0)-(a.file?.size||0);
     return Number(!!a.file)-Number(!!b.file) || a.name.localeCompare(b.name);
   });
-  navigator.storage.estimate().then(({usage,quota})=>$('meter').value=usage/quota*100);
-  $('usage').textContent = bytes(items.reduce((sum,x)=>sum+(x.file?.size||0),0))+' used on this device';
   $('count').textContent = visible.length+' item'+(visible.length===1?'':'s');
   shown = visible; batch();
   $('list').replaceChildren(...visible.map(row));
@@ -201,7 +258,7 @@ function setView(view) {
 setView('list');
 $('hint').onclick = () => $('picker').click();
 document.addEventListener('keydown',e=>{
-  if (!$('modal').open && e.key === '/' && document.activeElement !== $('search')) {
+  if (db && !$('modal').open && e.key === '/' && document.activeElement !== $('search')) {
     e.preventDefault();
     $('search').focus();
   }
@@ -247,6 +304,11 @@ function context(e,item) {
   menu.replaceChildren(action('Rename',()=>edit(item)),action(item.star?'Unstar':'Star',()=>save([{...item,star:!item.star}])),action('Move to trash',()=>save([{...item,deleted:true}])));
   menu.append(action('Copy',()=>clip(false,[item])),action('Cut',()=>clip(true,[item])),action('Compress',()=>compress([item])));
   if(item.file && item.name.toLowerCase().endsWith('.zip')) menu.append(action('Extract',()=>extract(item)));
+  if(!item.file){
+    if(item.locked)menu.replaceChildren(action('Unlock',()=>protect(item,'unlock')));
+    else if(item.protected)menu.append(action('Lock all',()=>protect(item,'lock')),action('Remove password',()=>protect(item,'unprotect')));
+    else menu.append(action('Set password',()=>protect(item,'protect')));
+  }
   menu.hidden = false;
   menu.style.left = Math.max(0,Math.min(e.clientX,innerWidth-menu.offsetWidth))+'px';
   menu.style.top = Math.max(0,Math.min(e.clientY,innerHeight-menu.offsetHeight))+'px';
@@ -303,6 +365,7 @@ async function paste(){
   if(!clipboard||$('upload').hidden)return;
   const list=items.filter(x=>clipboard.ids.includes(x.id)&&!x.deleted&&!ancestors(x).some(a=>a.deleted));
   const all=tree(list);
+  if(!clipboard.cut&&all.some(x=>x.protected))return toast('Remove folder protection before copying');
   if(!list.length||all.some(x=>x.id===parentId))return toast('Choose another destination');
   const ids=new Map(all.map(x=>[x.id,crypto.randomUUID()]));
   const records=clipboard.cut?list.map(x=>({...x,parentId})):all.map(x=>({...x,id:ids.get(x.id),parentId:ids.get(x.parentId)||parentId,time:Date.now()}));
@@ -341,6 +404,7 @@ async function preview(item){
   modal.showModal();
 }
 async function compress(list=roots()){
+  if(tree(list).some(x=>x.protected))return toast('Remove folder protection before archiving');
   const entries=Object.create(null), paths=new Map();
   for(const x of tree(list)){
     const base=paths.get(x.parentId)||'';
@@ -382,7 +446,7 @@ async function extract(item){
   }catch{toast('Invalid ZIP or extraction limit exceeded')}
 }
 document.addEventListener('keydown',e=>{
-  if($('modal').open||e.target.matches('input:not([type=checkbox]),textarea,select')||tab==='Trash')return;
+  if(!db||$('modal').open||e.target.matches('input:not([type=checkbox]),textarea,select')||tab==='Trash')return;
   if(e.key==='Delete')trashSelected();
   if(e.key==='Escape')render();
   if(!(e.ctrlKey||e.metaKey))return;
