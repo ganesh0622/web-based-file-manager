@@ -1,5 +1,7 @@
 # Folio — Web-based file manager
 
+**[Build 003](#build-history)**
+
 A single-user college project built with HTML, CSS, vanilla JavaScript and IndexedDB.
 
 ![Folio workspace](preview.png)
@@ -24,3 +26,11 @@ Data stays in the current browser profile and origin. Changing browser, hostname
 ## Browser test
 
 With Python installed, run `python -m pip install playwright`, then `python -m playwright install chromium` and `python smoke.py`. The test uses an isolated browser profile and a temporary local server.
+
+## Build history
+
+| Build | Changes |
+| --- | --- |
+| 003 | Added build tracking and a change history to the README. |
+| 002 | Added grid view, file filters, a search shortcut and an illustrated upload area. |
+| 001 | Introduced local file storage, folders, uploads, downloads, search, stars and trash recovery. |
