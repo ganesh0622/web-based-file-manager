@@ -1,6 +1,6 @@
 # Folio — Web-based file manager
 
-**[Build 004](#build-history)**
+**[Build 005](#build-history)**
 
 A single-user college project built with HTML, CSS, vanilla JavaScript and IndexedDB.
 
@@ -33,6 +33,7 @@ With Python installed, run `python -m pip install playwright`, then `python -m p
 
 | Build | Changes |
 | --- | --- |
+| 005 | Added themes, file icons, storage meter, context menus, animated dialogs and notifications. |
 | 004 | Added a Windows launcher and a localhost server that serves only Folio assets. |
 | 003 | Added build tracking and a change history to the README. |
 | 002 | Added grid view, file filters, a search shortcut and an illustrated upload area. |

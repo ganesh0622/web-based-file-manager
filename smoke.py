@@ -15,8 +15,12 @@ with sync_playwright() as pw:
     assert page.request.get(f"http://127.0.0.1:{server.server_port}/README.md").status == 404
     page.goto(f'http://127.0.0.1:{server.server_port}')
     page.wait_for_selector('#hint.empty')
-    page.once('dialog', lambda dialog: dialog.accept('Coursework'))
+    page.click('#theme')
+    page.screenshot(path='preview.png', animations='disabled')
+    page.click('#theme')
     page.click('#create')
+    page.fill('#modal input','Coursework')
+    page.click('#modal .primary')
     page.click('.name')
     page.set_input_files('#picker', dict(name='test.txt', mimeType='text/plain', buffer=b'hello'))
     page.get_by_text('test.txt').wait_for()
@@ -27,8 +31,9 @@ with sync_playwright() as pw:
     with page.expect_download() as event:
         page.click('[title=Download]')
     assert event.value.path().read_bytes() == b'hello'
-    page.once('dialog', lambda dialog: dialog.accept('notes.txt'))
     page.click('[title=Rename]')
+    page.fill('#modal input','notes.txt')
+    page.click('#modal .primary')
     page.get_by_text('notes.txt').wait_for()
     page.click('[title=Trash]')
     page.click('[data-tab=Trash]')

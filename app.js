@@ -22,7 +22,7 @@ function save(records, remove = false) {
     if (remove) store.delete(item.id);
     else store.put(item);
   }
-  tx.oncomplete = load;
+  tx.oncomplete = ()=>{load();toast('Changes saved')};
   tx.onabort = () => alert('Could not save changes. Check available browser storage.');
 }
 function make(name, file = null) {
@@ -71,21 +71,23 @@ function download(item) {
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 30000);
 }
-function edit(item) {
-  const name = prompt(item ? 'Rename' : 'New folder', item?.name || '')?.trim();
+async function edit(item) {
+  const name = (await ask(item ? 'Rename' : 'New folder', item?.name || ''))?.trim();
   if (!name) return;
   if (/[\\/]/.test(name)) return alert('Choose a name without slashes.');
   save([item ? {...item,name} : make(name)]);
 }
-function erase(item) {
+async function erase(item) {
   const group = items.filter(x => x === item || ancestors(x).includes(item));
-  if (confirm('Permanently delete '+item.name+' ('+group.length+' items including contents)?')) save(group,true);
+  if (await ask('Permanently delete '+item.name+' ('+group.length+' items including contents)?',null,'text','Delete forever')) save(group,true);
 }
 function row(item) {
   const el = element('article','');
   const file = item.file;
   const ext = item.name.includes('.') ? item.name.split('.').pop().slice(0,4) : 'FILE';
   el.append(element('span',file ? ext.toUpperCase() : '',file ? 'file' : 'folder'));
+  if (file) el.firstChild.dataset.kind = file.type.split('/')[0];
+  if (tab !== 'Trash') el.oncontextmenu = e=>context(e,item);
   const name = tab === 'Trash' ? element('div',item.name,'name') :
     action(item.name, () => file ? download(item) : go('My files',item.id),'plain name');
   const detail = file ? bytes(file.size) : items.filter(x => x.parentId === item.id && !x.deleted).length+' items';
@@ -128,6 +130,7 @@ function render() {
     if ($('sort').value === 'Size') return (b.file?.size||0)-(a.file?.size||0);
     return Number(!!a.file)-Number(!!b.file) || a.name.localeCompare(b.name);
   });
+  navigator.storage.estimate().then(({usage,quota})=>$('meter').value=usage/quota*100);
   $('usage').textContent = bytes(items.reduce((sum,x)=>sum+(x.file?.size||0),0))+' used on this device';
   $('count').textContent = visible.length+' item'+(visible.length===1?'':'s');
   $('list').replaceChildren(...visible.map(row));
@@ -195,8 +198,60 @@ function setView(view) {
 setView('list');
 $('hint').onclick = () => $('picker').click();
 document.addEventListener('keydown',e=>{
-  if (e.key === '/' && document.activeElement !== $('search')) {
+  if (!$('modal').open && e.key === '/' && document.activeElement !== $('search')) {
     e.preventDefault();
     $('search').focus();
   }
 });
+
+let toastTimer;
+function toast(message) {
+  $('toast').textContent = message;
+  $('toast').hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(()=>$('toast').hidden=true,3000);
+}
+function ask(title, value=null, type='text', submit='Save') {
+  return new Promise(resolve=>{
+    const modal = $('modal');
+    const form = element('form','');
+    const input = element('input','');
+    input.type = type;
+    input.value = value ?? '';
+    input.required = true;
+    input.setAttribute('aria-label',title);
+    form.append(element('h2',title));
+    if (value !== null) form.append(input);
+    const buttons = element('div','','actions');
+    const cancel = action('Cancel',()=>modal.close());
+    cancel.type = 'button';
+    buttons.append(cancel,element('button',submit,'primary'));
+    form.append(buttons);
+    modal.replaceChildren(form);
+    modal.onclose = ()=>resolve(null);
+    form.onsubmit = e=>{
+      e.preventDefault();
+      resolve(value===null ? true : input.value);
+      modal.close();
+    };
+    modal.showModal();
+    if (value!==null) input.select();
+  });
+}
+function context(e,item) {
+  e.preventDefault();
+  const menu = $('menu');
+  menu.replaceChildren(action('Rename',()=>edit(item)),action(item.star?'Unstar':'Star',()=>save([{...item,star:!item.star}])),action('Move to trash',()=>save([{...item,deleted:true}])));
+  menu.hidden = false;
+  menu.style.left = Math.max(0,Math.min(e.clientX,innerWidth-menu.offsetWidth))+'px';
+  menu.style.top = Math.max(0,Math.min(e.clientY,innerHeight-menu.offsetHeight))+'px';
+}
+document.addEventListener('click',()=>$('menu').hidden=true);
+document.addEventListener('keydown',e=>{if(e.key==='Escape') $('menu').hidden=true});
+function theme(dark) {
+  document.body.classList.toggle('dark',dark);
+  $('theme').textContent = dark?'☀ Light':'☾ Dark';
+  localStorage.theme = dark?'dark':'light';
+}
+$('theme').onclick = ()=>theme(localStorage.theme!=='dark');
+theme(localStorage.theme==='dark');

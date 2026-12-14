@@ -16,12 +16,12 @@
 <button data-tab="Images" data-icon="image">Images</button>
 <button data-tab="Media" data-icon="media">Media</button>
 </nav>
-<footer><b data-icon="disk">Local storage</b><p id="usage"></p></footer>
+<footer><b data-icon="disk">Local storage</b><progress id="meter" max="100" value="0"></progress><p id="usage"></p></footer>
 </aside>
 <main>
 <header>
 <div data-icon="search"><input id="search" type="search" placeholder="Search files and folders" aria-label="Search files and folders"><kbd>/</kbd></div>
-<span>On this device</span>
+<button id="theme"></button>
 </header>
 <section><h1 id="title"></h1><button id="create" data-icon="plus">New folder</button><button id="upload" data-icon="upload">Upload files</button><input hidden type="file" multiple id="picker"></section>
 <div id="crumbs"></div>
@@ -30,5 +30,6 @@
 <div id="list"></div>
 <button id="hint" data-icon="upload">Drop files here or click to browse</button>
 </main>
+<dialog id="modal"></dialog><div id="menu" hidden></div><output hidden id="toast" role="status"></output>
 <script src="app.js"></script>
 </html>

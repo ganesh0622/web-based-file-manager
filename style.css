@@ -68,3 +68,33 @@ small{display:block;margin-top:4px}
  .tool{padding:6px}
  #create,#upload{padding:10px;flex:1;gap:4px;font-size:13px}
 }
+
+/* Workspace controls */
+body{transition:background .2s,color .2s}
+progress{width:100%;height:8px;margin-top:18px;accent-color:#f77b36}
+#theme{font-weight:600;background:#f6f6f4}
+.file{border-radius:5px;clip-path:polygon(0 0,75% 0,100% 25%,100% 100%,0 100%)}
+.file[data-kind=image]{background:#dcf3e3;color:#15734a}
+.file[data-kind=application]{background:#ffe4df;color:#b63124}
+.file[data-kind=video]{background:#eee0ff;color:#8038bb}
+dialog,#menu,output{border:none;border-radius:16px;box-shadow:0 12px 54px #1112;background:white;color:inherit;padding:22px;animation:pop .16s ease-out}
+dialog{width:min(440px,94vw);overflow-wrap:anywhere}
+dialog::backdrop{background:#14182466;backdrop-filter:blur(3px)}
+dialog input,textarea{display:block;width:100%;border:1px solid #aaa8;padding:13px;margin:12px 0;border-radius:8px;cursor:text;color:inherit;background:transparent}
+dialog input:focus{outline:2px solid coral}
+dialog h2{margin-top:0}
+.actions{display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap;margin-top:16px}
+.primary,output{background:#272621;color:white}
+.primary:hover{background:#ae420e}
+output{position:fixed;bottom:25px;left:50%;transform:translateX(-50%);padding:12px 20px;z-index:10}
+#menu{position:fixed;padding:6px;z-index:3;max-height:80vh;overflow:auto;border:1px solid #aaa4}
+#menu button{width:100%;justify-content:flex-start}
+.dark{color-scheme:dark;background:#171819;color:#f6f4ed}
+.dark :is(aside,dialog,#menu,article,#hint.empty,select option){background:#212325}
+.dark :is(button:hover,header div,#theme,.switch,kbd){background:#303335;color:white}
+.dark :is(label,p,small,.tools b,select,.tool,#crumbs,#hint,.empty b,nav button,header div){color:#cccac5}
+.dark :is(.active,[aria-pressed=true],.primary,output){background:#ffac71;color:#231c14!important}
+.dark *{border-color:#48494c!important}
+@keyframes pop{from{opacity:0;translate:0 6px}}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+@media(max-width:780px){#theme{white-space:nowrap;padding:8px}header div{min-width:0}footer{display:flex;align-items:center;gap:8px;padding:0}footer b{display:none}progress{width:35%;margin:0}}
