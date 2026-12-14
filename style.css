@@ -98,3 +98,13 @@ output{position:fixed;bottom:25px;left:50%;transform:translateX(-50%);padding:12
 @keyframes pop{from{opacity:0;translate:0 6px}}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 @media(max-width:780px){#theme{white-space:nowrap;padding:8px}header div{min-width:0}footer{display:flex;align-items:center;gap:8px;padding:0}footer b{display:none}progress{width:35%;margin:0}}
+#batch{display:flex;align-items:center;flex-wrap:wrap;gap:4px;margin-bottom:12px}
+#batch:empty{display:none}
+#batch button{padding:8px 12px;border:1px solid #ccc7}
+article input{flex:none;width:17px;height:17px;accent-color:#ec742e;margin-right:10px}
+article:has(:checked){border-color:#ef883d!important;background:#ff9a3114}
+dialog.wide{width:min(840px,94vw)}
+dialog :is(img,video,iframe,textarea,audio){width:100%;object-fit:contain;max-height:60vh;border:0}
+dialog :is(iframe,textarea){height:55vh}
+textarea{border:1px solid #8886!important;line-height:1.6}
+@media(max-width:780px){.name{flex-basis:65%}article{justify-content:center}#note{padding:8px;font-size:13px}}

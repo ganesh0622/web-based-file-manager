@@ -5,7 +5,7 @@ from urllib.parse import urlsplit
 import webbrowser
 
 ROOT = Path(__file__).resolve().parent
-ASSETS = {'index.html', 'app.js', 'style.css', 'folder.svg'}
+ASSETS = {'index.html', 'app.js', 'style.css', 'folder.svg', 'fflate.js'}
 
 
 class FolioHandler(SimpleHTTPRequestHandler):

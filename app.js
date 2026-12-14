@@ -89,10 +89,11 @@ function row(item) {
   if (file) el.firstChild.dataset.kind = file.type.split('/')[0];
   if (tab !== 'Trash') el.oncontextmenu = e=>context(e,item);
   const name = tab === 'Trash' ? element('div',item.name,'name') :
-    action(item.name, () => file ? download(item) : go('My files',item.id),'plain name');
+    action(item.name, () => file ? preview(item) : go('My files',item.id),'plain name');
   const detail = file ? bytes(file.size) : items.filter(x => x.parentId === item.id && !x.deleted).length+' items';
   name.append(element('small',detail+'  ·  '+new Date(item.time).toLocaleDateString()));
   el.append(name);
+  if(tab!=='Trash') selectable(el,item);
   if (tab === 'Trash') {
     el.append(action('Restore',()=>save([{...item,deleted:false}])),action('Delete forever',()=>erase(item)));
   } else {
@@ -103,10 +104,11 @@ function row(item) {
   return el;
 }
 function render() {
+  selected.clear();
   const query = $('search').value.trim().toLowerCase();
   const home = tab === 'My files' && !query;
   $('title').textContent = query ? 'Search results' : tab;
-  $('upload').hidden = $('create').hidden = $('hint').hidden = !home;
+  $('note').hidden = $('upload').hidden = $('create').hidden = $('hint').hidden = !home;
   document.querySelectorAll('nav button').forEach(btn => btn.classList.toggle('active',btn.dataset.tab === tab));
   const crumbs = $('crumbs');
   crumbs.replaceChildren();
@@ -133,6 +135,7 @@ function render() {
   navigator.storage.estimate().then(({usage,quota})=>$('meter').value=usage/quota*100);
   $('usage').textContent = bytes(items.reduce((sum,x)=>sum+(x.file?.size||0),0))+' used on this device';
   $('count').textContent = visible.length+' item'+(visible.length===1?'':'s');
+  shown = visible; batch();
   $('list').replaceChildren(...visible.map(row));
   $('hint').classList.toggle('empty',!visible.length);
   if (!visible.length && !home) {
@@ -242,6 +245,8 @@ function context(e,item) {
   e.preventDefault();
   const menu = $('menu');
   menu.replaceChildren(action('Rename',()=>edit(item)),action(item.star?'Unstar':'Star',()=>save([{...item,star:!item.star}])),action('Move to trash',()=>save([{...item,deleted:true}])));
+  menu.append(action('Copy',()=>clip(false,[item])),action('Cut',()=>clip(true,[item])),action('Compress',()=>compress([item])));
+  if(item.file && item.name.toLowerCase().endsWith('.zip')) menu.append(action('Extract',()=>extract(item)));
   menu.hidden = false;
   menu.style.left = Math.max(0,Math.min(e.clientX,innerWidth-menu.offsetWidth))+'px';
   menu.style.top = Math.max(0,Math.min(e.clientY,innerHeight-menu.offsetHeight))+'px';
@@ -255,3 +260,132 @@ function theme(dark) {
 }
 $('theme').onclick = ()=>theme(localStorage.theme!=='dark');
 theme(localStorage.theme==='dark');
+
+let clipboard, shown=[];
+const selected=new Set();
+function selectable(el,item){
+  const check=element('input','');
+  check.type='checkbox';
+  check.setAttribute('aria-label','Select '+item.name);
+  check.onchange=()=>{
+    if(check.checked) selected.add(item.id);
+    else selected.delete(item.id);
+    batch();
+  };
+  el.prepend(check);
+  el.append(action('•••',e=>{e.stopPropagation();context(e,item)},'tool','More actions'));
+}
+function roots(list=shown.filter(x=>selected.has(x.id))){
+  const ids=new Set(list.map(x=>x.id));
+  return list.filter(x=>!ancestors(x).some(a=>ids.has(a.id)));
+}
+function batch(){
+  const bar=$('batch');
+  bar.replaceChildren();
+  if(clipboard && !$('upload').hidden) bar.append(action('Paste ('+clipboard.ids.length+')',paste,'primary'),action('Cancel',()=>{clipboard=null;batch()}));
+  if(!selected.size)return;
+  bar.append(selected.size+' selected',action('Copy',()=>clip(false)),action('Cut',()=>clip(true)),action('Compress',()=>compress()),action('Trash',trashSelected),action('Clear',render));
+  if(selected.size===1 && roots()[0].file && /\.zip$/i.test(roots()[0].name))bar.append(action('Extract',()=>extract(roots()[0])));
+}
+function trashSelected(){
+  if(selected.size)save(roots().map(x=>({...x,deleted:true})));
+}
+function clip(cut,list=roots()){
+  if(!list.length)return;
+  clipboard={cut,ids:list.map(x=>x.id)};
+  toast('Open a destination folder and paste');
+  render();
+}
+function tree(list){
+  return list.flatMap(x=>[x,...tree(items.filter(y=>y.parentId===x.id&&!y.deleted))]);
+}
+async function paste(){
+  if(!clipboard||$('upload').hidden)return;
+  const list=items.filter(x=>clipboard.ids.includes(x.id)&&!x.deleted&&!ancestors(x).some(a=>a.deleted));
+  const all=tree(list);
+  if(!list.length||all.some(x=>x.id===parentId))return toast('Choose another destination');
+  const ids=new Map(all.map(x=>[x.id,crypto.randomUUID()]));
+  const records=clipboard.cut?list.map(x=>({...x,parentId})):all.map(x=>({...x,id:ids.get(x.id),parentId:ids.get(x.parentId)||parentId,time:Date.now()}));
+  clipboard=null;
+  save(records);
+}
+$('note').onclick=async()=>{
+  const name=(await ask('New text file','Notes.txt'))?.trim();
+  if(name&&!/[\\/]/.test(name))save([make(name,new File([],name,{type:'text/plain'}))]);
+};
+async function preview(item){
+  const modal=$('modal'),file=item.file;
+  const url=URL.createObjectURL(file);
+  const buttons=element('div','','actions');
+  let view;
+  if(/^(image|video|audio)\//.test(file.type)){
+    view=element(file.type.startsWith('image')?'img':file.type.split('/')[0],'');
+    view.controls=true;
+    view.src=url;
+  }else if(file.type==='application/pdf'){
+    view=element('iframe','');
+    view.title=item.name;
+    view.src=url;
+  }else if((file.type.startsWith('text/')||/\.(txt|md|json|csv)$/i.test(item.name))&&file.size<=1048576){
+    view=element('textarea','');
+    view.value=await file.text();
+    buttons.append(action('Save changes',()=>{
+      save([{...item,file:new File([view.value],item.name,{type:file.type}),time:Date.now()}]);
+      modal.close();
+    },'primary'));
+  }else view=element('p','Download this file to open it on your device.');
+  buttons.append(action('Download',()=>download(item)),action('Close',()=>modal.close()));
+  modal.replaceChildren(element('h2',item.name),view,buttons);
+  modal.classList.add('wide');
+  modal.onclose=()=>{URL.revokeObjectURL(url);modal.classList.remove('wide');modal.replaceChildren()};
+  modal.showModal();
+}
+async function compress(list=roots()){
+  const entries=Object.create(null), paths=new Map();
+  for(const x of tree(list)){
+    const base=paths.get(x.parentId)||'';
+    let path=base+x.name,n=1;
+    while(Object.hasOwn(entries,path)||Object.hasOwn(entries,path+'/'))path=base+(++n)+'-'+x.name;
+    if(!x.file){path+='/';paths.set(x.id,path)}
+    entries[path]=x.file?new Uint8Array(await x.file.arrayBuffer()):new Uint8Array();
+  }
+  const name='Archive.zip';
+  save([make(name,new File([fflate.zipSync(entries)],name,{type:'application/zip'}))]);
+}
+async function extract(item){
+  try{
+    let size=0,count=0;
+    const entries=fflate.unzipSync(new Uint8Array(await item.file.arrayBuffer()),{filter:e=>{
+      size+=e.originalSize;
+      if(size>20*1024*1024||++count>300||e.name.split('/').length>24)throw Error();
+      return true;
+    }});
+    const root=make(item.name.slice(0,-4)||'Archive'),records=[root],dirs=new Map();
+    for(const [path,data] of Object.entries(entries)){
+      const parts=path.split('/'),name=parts.pop();
+      let folder=root;
+      for(const part of parts){
+        if(!part||part==='..'||part==='.'||part.includes('\\'))throw Error();
+        const key=folder.id+'/'+part;
+        if(!dirs.has(key)){
+          const dir={...make(part),parentId:folder.id};
+          dirs.set(key,dir);records.push(dir);
+        }
+        folder=dirs.get(key);
+      }
+      if(name){
+        const type=({png:'image/png',jpg:'image/jpeg',jpeg:'image/jpeg',pdf:'application/pdf',mp4:'video/mp4',txt:'text/plain'})[name.split('.').pop().toLowerCase()]||'';
+        records.push({...make(name,new File([data],name,{type})),parentId:folder.id});
+      }
+    }
+    save(records);
+  }catch{toast('Invalid ZIP or extraction limit exceeded')}
+}
+document.addEventListener('keydown',e=>{
+  if($('modal').open||e.target.matches('input:not([type=checkbox]),textarea,select')||tab==='Trash')return;
+  if(e.key==='Delete')trashSelected();
+  if(e.key==='Escape')render();
+  if(!(e.ctrlKey||e.metaKey))return;
+  const fn={a:()=>document.querySelectorAll('article input').forEach(c=>{c.checked=true;c.onchange()}),x:()=>clip(true),c:()=>clip(false),v:paste}[e.key];
+  if(fn){e.preventDefault();fn()}
+});

@@ -26,6 +26,10 @@ with sync_playwright() as pw:
     page.get_by_text('test.txt').wait_for()
     page.reload()
     page.fill('#search', 'test')
+    page.click('.name')
+    assert page.input_value('textarea')=='hello'
+    page.screenshot(path='preview.png', animations='disabled')
+    page.click('[title=Close]')
     page.click('.star')
     page.click('[data-tab=Starred]')
     with page.expect_download() as event:
