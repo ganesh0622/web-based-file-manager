@@ -1,16 +1,18 @@
 """Run with python smoke.py after installing Playwright and Chromium."""
-from http.server import HTTPServer, SimpleHTTPRequestHandler
+from http.server import HTTPServer
+from serve import FolioHandler
 from threading import Thread
 from shutil import which
 from playwright.sync_api import sync_playwright
 
-server = HTTPServer(('127.0.0.1', 0), SimpleHTTPRequestHandler)
+server = HTTPServer(('127.0.0.1', 0), FolioHandler)
 Thread(target=server.serve_forever, daemon=True).start()
 with sync_playwright() as pw:
     browser = pw.chromium.launch(executable_path=which('chromium'))
     page = browser.new_page()
     page.set_default_timeout(3500)
     page.on('pageerror', lambda error: print(error))
+    assert page.request.get(f"http://127.0.0.1:{server.server_port}/README.md").status == 404
     page.goto(f'http://127.0.0.1:{server.server_port}')
     page.wait_for_selector('#hint.empty')
     page.once('dialog', lambda dialog: dialog.accept('Coursework'))

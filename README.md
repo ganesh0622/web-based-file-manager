@@ -1,6 +1,6 @@
 # Folio — Web-based file manager
 
-**[Build 003](#build-history)**
+**[Build 004](#build-history)**
 
 A single-user college project built with HTML, CSS, vanilla JavaScript and IndexedDB.
 
@@ -9,7 +9,9 @@ A single-user college project built with HTML, CSS, vanilla JavaScript and Index
 Press `/` to search. Use the sidebar to filter by file type and the toolbar to switch between list and grid views.
 ## Run locally
 
-From the project folder run `python3 -m http.server 8000 --bind 127.0.0.1` and visit http://localhost:8000 in a modern browser. Use localhost or HTTPS for crypto.randomUUID.
+Install Python 3.8 or newer and extract the entire project ZIP. On Windows, double-click `Start-Folio.bat`. On macOS or Linux, run `python3 serve.py` in the extracted folder. The launcher opens http://localhost:8000 automatically. Keep the terminal open while using Folio.
+
+If you see “Directory listing for /”, press Ctrl+C in the old server terminal before launching Folio. The launcher serves only the four app files from its own folder.
 
 ## Demo
 
@@ -31,6 +33,7 @@ With Python installed, run `python -m pip install playwright`, then `python -m p
 
 | Build | Changes |
 | --- | --- |
+| 004 | Added a Windows launcher and a localhost server that serves only Folio assets. |
 | 003 | Added build tracking and a change history to the README. |
 | 002 | Added grid view, file filters, a search shortcut and an illustrated upload area. |
 | 001 | Introduced local file storage, folders, uploads, downloads, search, stars and trash recovery. |
