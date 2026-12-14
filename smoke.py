@@ -5,6 +5,7 @@ from tempfile import TemporaryDirectory
 
 temp = TemporaryDirectory()
 os.environ["FOLIO_DB"] = temp.name + "/test.sqlite3"
+os.environ.pop("FOLIO_TRANSFER_URL", None)
 from serve import app, make_server
 from threading import Thread
 from shutil import which
@@ -79,7 +80,7 @@ with sync_playwright() as pw:
     page.click('[title="More actions"]')
     page.click('[title="Share link"]')
     page.click("#modal .primary")
-    link = page.input_value("#modal input")
+    link = page.input_value("#modal input[readonly]")
     guest = browser.new_context()
     assert guest.request.get(link).body() == b"updated notes"
     page.click("[title=Close]")
@@ -199,6 +200,35 @@ with sync_playwright() as pw:
     page.fill("textarea", "new text")
     page.click('[title="Save changes"]')
     page.locator("article").get_by_text("8 B", exact=False).first.wait_for()
+    page.click("#receive")
+    invitation = page.input_value("#modal input[readonly]")
+    phone = guest.new_page()
+    phone.set_viewport_size(dict(width=390, height=844))
+    phone.goto(invitation)
+    phone.set_input_files(
+        "input[type=file]",
+        dict(name="camera.txt", mimeType="text/plain", buffer=b"from phone"),
+    )
+    phone.click("button")
+    phone.get_by_text("File sent").wait_for()
+    page.get_by_text("camera.txt").wait_for()
+    assert guest.request.get(invitation).status == 404
+    page.click("[data-tab=Recent]")
+    page.get_by_text("camera.txt").wait_for()
+    page.locator("article").filter(has_text="camera.txt").locator(
+        '[title="More actions"]'
+    ).click()
+    page.click('[title="Share link"]')
+    page.fill(".sharing input", "passing-test")
+    page.locator(".sharing select").last.select_option("1")
+    page.click("#modal .primary")
+    limited = page.input_value("#modal input[readonly]")
+    assert guest.request.post(limited, form={"password": "incorrect"}).status == 403
+    assert (
+        guest.request.post(limited, form={"password": "passing-test"}).body()
+        == b"from phone"
+    )
+    assert guest.request.get(limited).status == 404
     assert not errors, errors
     browser.close()
 server.shutdown()

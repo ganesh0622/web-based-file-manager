@@ -696,3 +696,49 @@ article.target {
   outline: 2px solid #ef883d;
   background: #ef883d22;
 }
+#receive {
+  background: #fff0df;
+  color: #9d400a;
+  font-weight: 600;
+}
+#receive:hover {
+  background: #ffe0be;
+}
+.sharing label {
+  display: block;
+  margin: 16px 0 0;
+}
+.sharing select {
+  display: block;
+  width: 100%;
+  margin-top: 7px;
+  font-size: 15px;
+  text-transform: none;
+  letter-spacing: 0;
+}
+dialog .qr {
+  display: block;
+  background: white;
+  width: min(100%, 260px);
+  padding: 5px;
+  margin: auto;
+  border-radius: 12px;
+}
+dialog p {
+  line-height: 1.55;
+}
+@media (max-width: 780px) {
+  header {
+    gap: 3px;
+  }
+  header button {
+    font-size: 12px;
+    padding: 7px 5px;
+  }
+  #profile {
+    max-width: 80px;
+  }
+  #receive {
+    gap: 3px;
+  }
+}

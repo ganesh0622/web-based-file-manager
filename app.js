@@ -44,6 +44,7 @@ async function load() {
   db = true;
   revision = data.revision;
   login = data.login;
+  transferOrigin = data.transferOrigin;
   items = data.items.map(unpack);
   if (!items.some((x) => x.id === parentId && !x.locked)) parentId = null;
   $("profile").textContent = data.display;
@@ -262,6 +263,19 @@ function row(item) {
       detail + "  ·  " + new Date(item.time).toLocaleDateString(),
     ),
   );
+  if (item.shared && tab === "Shared") {
+    const link = item.shared;
+    name.append(
+      element(
+        "small",
+        [
+          link.password ? "Password required" : "No password",
+          link.remaining ? link.remaining + " left" : "Unlimited",
+          "Expires " + new Date(link.expires * 1000).toLocaleString(),
+        ].join(" · "),
+      ),
+    );
+  }
   el.append(name);
   if (tab !== "Trash") selectable(el, item);
   if (tab === "Trash") {
@@ -387,6 +401,7 @@ document.ondrop = (e) => {
 };
 
 const paths = {
+  phone: "M6 2H18V22H6ZM11 18H13",
   clock: "M21 12A9 9 0 1 1 3 12A9 9 0 1 1 21 12M12 6V12L16 14",
   link: "M9 15L15 9M7 12L5 14A4 4 0 0 0 11 20L14 17M10 7L13 4A4 4 0 0 1 19 10L17 12",
   folder: "M3 6Q3 4 5 4H10L13 7H21V19H3Z",
@@ -790,41 +805,151 @@ document.addEventListener("keydown", (e) => {
   }
 });
 
-async function share(item, revoke = false) {
-  if (
-    !revoke &&
-    !(await ask(
-      "Create a 24-hour download link? Anyone with it on this computer can download the current file. Existing links will expire.",
-      null,
-      "text",
-      "Create link",
-    ))
-  )
-    return;
-  const { token } = await api("/share", { id: item.id, revoke });
-  await load();
-  if (!token) return toast("Link revoked");
+let transferOrigin = "";
+function showLink(result, receive = false) {
   const modal = $("modal"),
     field = element("input", "");
-  field.value = location.origin + "/download/" + token;
+  field.value = result.url;
   field.readOnly = true;
-  field.setAttribute("aria-label", "Download link");
+  field.setAttribute("aria-label", receive ? "Upload link" : "Download link");
+  const description = receive
+    ? "One file · 32 MiB maximum · 10 minutes. Save to My files."
+    : "Anyone with access to this link can download the current version, subject to your limits.";
   modal.replaceChildren(
-    element("h2", "Local download link"),
+    element("h2", receive ? "Receive a file" : "Download link"),
+    element("p", description),
+  );
+  if (result.qr) {
+    const img = element("img", "", "qr");
+    img.src = result.qr;
+    img.alt = "Scan this link on a trusted device";
+    modal.append(
+      img,
+      element("p", "Scan on a device connected to your private network."),
+    );
+  } else {
+    modal.append(
+      element(
+        "p",
+        "Local only. Configure FOLIO_TRANSFER_URL for phone access.",
+      ),
+    );
+  }
+  const status = element("p", "");
+  modal.append(
     field,
     action(
       "Copy link",
       async () => {
-        await navigator.clipboard.writeText(field.value);
-        modal.close();
-        toast("Link copied");
+        try {
+          await navigator.clipboard.writeText(field.value);
+          status.textContent = "Copied";
+        } catch {
+          field.select();
+          status.textContent = "Copy the selected address manually.";
+        }
       },
       "primary",
     ),
-    action("Close", () => modal.close()),
+    status,
+    action(receive ? "Cancel transfer" : "Close", () => modal.close()),
   );
   modal.showModal();
   field.select();
+  if (receive) {
+    let finished = false;
+    const check = setInterval(async () => {
+      const data = await api("/transfer");
+      if (!modal.open || !data || data.active) return;
+      finished = true;
+      modal.close();
+      await load();
+      if (data.received) go("My files");
+      toast(data.received ? "File received" : "Invitation expired");
+    }, 2000);
+    modal.onclose = () => {
+      clearInterval(check);
+      modal.onclose = null;
+      if (!finished) api("/transfer", { cancel: true, token: result.token });
+    };
+  }
+}
+$("receive").onclick = async () => showLink(await api("/transfer", {}), true);
+async function share(item, revoke = false) {
+  if (revoke) {
+    await api("/share", { id: item.id, revoke: true });
+    await load();
+    return toast("Link revoked");
+  }
+  const modal = $("modal"),
+    form = element("form", "", "sharing");
+  const password = element("input", "");
+  password.type = "password";
+  password.minLength = 8;
+  password.maxLength = 128;
+  password.autocomplete = "new-password";
+  password.placeholder = "Optional · at least 8 characters";
+  function choice(values) {
+    const select = element("select", "");
+    for (const [value, text] of values) select.add(new Option(text, value));
+    return select;
+  }
+  const hours = choice([
+    [24, "24 hours"],
+    [1, "1 hour"],
+    [168, "7 days"],
+  ]);
+  const count = choice([
+    [0, "Unlimited"],
+    [1, "Once"],
+    [5, "5 downloads"],
+    [10, "10 downloads"],
+  ]);
+  form.append(
+    element("h2", "Share " + item.name),
+    element(
+      "p",
+      transferOrigin
+        ? "Available through " + transferOrigin
+        : "Local link · this computer only",
+    ),
+  );
+  for (const [label, input] of [
+    ["Expires after", hours],
+    ["Download limit", count],
+    ["Password", password],
+  ]) {
+    const title = element("label", label);
+    title.append(input);
+    form.append(title);
+  }
+  const cancel = action("Cancel", () => modal.close());
+  cancel.type = "button";
+  const buttons = element("div", "", "actions");
+  buttons.append(
+    cancel,
+    element("button", item.shared ? "Replace link" : "Create link", "primary"),
+  );
+  const error = element("p", "");
+  form.append(error, buttons);
+  form.onsubmit = async (e) => {
+    e.preventDefault();
+    try {
+      const result = await api("/share", {
+        id: item.id,
+        hours: Number(hours.value),
+        count: Number(count.value),
+        password: password.value,
+      });
+      modal.close();
+      await load();
+      showLink(result);
+    } catch (err) {
+      error.textContent = err.message;
+    }
+  };
+  modal.replaceChildren(form);
+  modal.showModal();
 }
 $("history").onclick = async () => {
   const rows = await api("/activity"),

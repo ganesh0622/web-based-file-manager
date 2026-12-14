@@ -1,6 +1,8 @@
 """Folio local server. Run with python serve.py."""
 
-import base64, hashlib, io, zipfile, zlib
+import base64, io, zipfile, zlib
+from threading import Thread
+import transfers
 from flask import send_file
 import json
 import os
@@ -18,7 +20,7 @@ from werkzeug.serving import make_server, WSGIRequestHandler
 class LocalHandler(WSGIRequestHandler):
     def log_request(self, *args, **kwargs):
         # Keep bearer links out of the terminal history.
-        if not self.path.startswith("/download/"):
+        if not self.path.startswith(("/download/", "/receive/")):
             super().log_request(*args, **kwargs)
 
 
@@ -59,12 +61,17 @@ def error(e):
 
 @app.before_request
 def before():
-    if request.method == "POST" and (
-        not request.is_json or request.headers.get("X-Folio") != "1"
+    recipient = request.endpoint in {"receive", "shared"}
+    if (
+        not recipient
+        and request.method == "POST"
+        and (not request.is_json or request.headers.get("X-Folio") != "1")
     ):
         fail("Invalid request", 403)
     g.db = sqlite3.connect(DB, timeout=10)
     g.db.row_factory = sqlite3.Row
+    if recipient:
+        return
     if request.method == "POST":
         g.db.execute("BEGIN IMMEDIATE")
     g.user = g.db.execute(
@@ -80,11 +87,12 @@ def end(exc):
 
 @app.after_request
 def headers(response):
+    response.headers["Referrer-Policy"] = "no-referrer"
     response.headers["Cache-Control"] = "no-store"
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["X-Frame-Options"] = "DENY"
     response.headers["Content-Security-Policy"] = (
-        "default-src 'self'; img-src 'self' blob:; media-src blob:; frame-src blob:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'"
+        "default-src 'self'; img-src 'self' blob: data:; media-src blob:; frame-src blob:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'"
     )
     return response
 
@@ -222,6 +230,7 @@ def content(item):
 
 with sqlite3.connect(DB) as db:
     migrate(db)
+    transfers.setup(db)
 
 
 def usage(records):
@@ -233,9 +242,13 @@ def state():
     need_user()
     records = json.loads(g.user["records"])
     shared_ids = {
-        row["item"]
+        row["item"]: dict(
+            expires=row["expires"],
+            remaining=row["remaining"],
+            password=bool(row["password"]),
+        )
         for row in g.db.execute(
-            "SELECT item FROM links WHERE owner=? AND expires>?",
+            "SELECT * FROM links WHERE owner=? AND expires>?",
             (g.user["id"], time.time()),
         )
     }
@@ -245,7 +258,7 @@ def state():
             visible.append(
                 dict(
                     {k: v for k, v in x.items() if k != "hash"},
-                    shared=x["id"] in shared_ids,
+                    shared=shared_ids.get(x["id"]),
                     protected=bool(x.get("hash")),
                     locked=locked(x),
                 )
@@ -257,6 +270,7 @@ def state():
         revision=g.user["revision"],
         used=usage(records),
         limit=LIMIT,
+        transferOrigin=transfers.ORIGIN,
     )
 
 
@@ -448,51 +462,18 @@ def shareable(records, x):
     )
 
 
-@app.post("/share")
-def share():
-    need_user()
-    data = request.get_json()
-    uid = g.user["id"]
-    records = json.loads(g.user["records"])
-    x = records.get(data["id"])
-    if not shareable(records, x):
-        fail("Only active files outside protected folders can be shared")
-    g.db.execute("DELETE FROM links WHERE owner=? AND item=?", (uid, x["id"]))
-    token = None
-    if not data.get("revoke"):
-        token = secrets.token_urlsafe(32)
-        g.db.execute(
-            "INSERT INTO links VALUES(?,?,?,?)",
-            (
-                uid,
-                x["id"],
-                hashlib.sha256(token.encode()).hexdigest(),
-                time.time() + 86400,
-            ),
-        )
-    log_event("Created a 24-hour download link" if token else "Revoked download link")
-    g.db.commit()
-    return jsonify(token=token)
-
-
-@app.get("/download/<token>")
-def shared(token):
-    row = g.db.execute(
-        "SELECT owner,item,records FROM links JOIN users ON users.id=links.owner WHERE digest=? AND expires>?",
-        (hashlib.sha256(token.encode()).hexdigest(), time.time()),
-    ).fetchone()
-    if not row:
-        abort(404)
-    records = json.loads(row["records"])
-    x = records.get(row["item"])
-    if not shareable(records, x):
-        abort(404)
-    return send_file(
-        io.BytesIO(contents(row["owner"], x)),
-        mimetype="application/octet-stream",
-        as_attachment=True,
-        download_name=x["name"],
-    )
+transfers.install(
+    app,
+    need_user,
+    log_event,
+    usage,
+    store_blob,
+    LIMIT,
+    contents,
+    shareable,
+    password,
+    fail,
+)
 
 
 @app.post("/extract")
@@ -524,6 +505,15 @@ def extract():
 
 
 if __name__ == "__main__":
+    if transfers.ORIGIN:
+        bridge = make_server(
+            "127.0.0.1",
+            8001,
+            transfers.gateway(app),
+            request_handler=LocalHandler,
+            threaded=True,
+        )
+        Thread(target=bridge.serve_forever, daemon=True).start()
     server = make_server("127.0.0.1", 8000, app, request_handler=LocalHandler)
     print("Open http://localhost:8000 and press Ctrl+C here to stop.")
     webbrowser.open("http://localhost:8000/")
