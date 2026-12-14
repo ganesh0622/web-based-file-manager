@@ -1,37 +1,59 @@
 # Folio — Web-based file manager
 
-**[Build 007](#build-history)**
+**[Build 008](#build-history)**
 
-A multi-user college project with Flask, SQLite and vanilla JavaScript.
+Folio is a college project built with HTML, CSS, JavaScript, Flask and SQLite. Each user signs into a private workspace on the computer running the server.
 
-![Folio workspace](preview.png)
+![Folio showing a folder, an archive and an editable text file](preview.png)
 
-Press `/` to search. Use the sidebar to filter by file type and the toolbar to switch between list and grid views.
 ## Run locally
 
-Install Python 3.10 or newer and extract the entire project ZIP. On Windows, double-click `Start-Folio.bat`. On macOS or Linux, install dependencies with `python3 -m pip install -r requirements.txt` and run `python3 serve.py` in the extracted folder. The launcher opens http://localhost:8000 automatically. Keep the terminal open while using Folio.
+Use Python 3.10 or newer. Download and **extract the complete project ZIP**. Stop any old server on port 8000 with Ctrl+C.
 
-If you see “Directory listing for /”, press Ctrl+C in the old server terminal before launching Folio. The launcher serves only the app assets from its own folder.
+- **Windows** — Double-click `Start-Folio.bat`. The launcher creates a virtual environment in the project folder and installs dependencies. Internet access is required for first setup.
+- **macOS and Linux** — Open a terminal in the project folder and run the following commands.
+
+```sh
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements.txt
+python serve.py
+```
+
+Keep the terminal open. Visit http://localhost:8000 if your browser does not open automatically. Choose **Create account** and pick a password of at least eight characters. Use the button with your username to change your display name or sign out.
+
+If you see “Directory listing for /”, stop the old server immediately. Use the launcher above. Folio requires its Python API and cannot run from a static file server.
+
+## Import from Builds 001–006
+
+Use the same browser profile, hostname and port as before. Choose your username → **Import browser files**. Confirm only if the old files are yours. This copies all old IndexedDB records including trash into the account and leaves the originals in the browser. Importing again creates duplicates. Old browser storage is shared by anyone using that browser profile.
 
 ## Demo
 
-1. Create a folder, open it and drop in two files. Click a filename to download a copy.
-2. Star a file, rename it and reload. Search by name across folders or open Starred.
-3. Return to My files and trash the folder. Restore it from Trash to recover its contents.
+1. Create a folder. Drop in files or use **New text**. Click a filename to preview it. Images, audio, video and PDFs depend on browser support. Edit UTF-8 text files up to 1 MB. The download arrow saves a local copy.
+2. Check multiple items and choose **Copy** or **Cut**. Open a destination under **My files** and choose **Paste**. Use Ctrl or Cmd with A, C, X and V. Delete moves selected items to trash. Escape clears the selection. Press `/` to search.
+3. Right-click or use **•••** to compress items or extract a ZIP. Extraction supports stored and deflated entries up to 300 entries, 20 MB expanded and 24 path levels. ZIP creation uses [fflate 0.8.2](fflate-LICENSE).
+4. Use a folder’s **•••** menu to set a password. Open the folder to unlock it. Choose **Lock all** from an unlocked folder menu to relock protected folders. Sign-out also relocks them. Store passwords safely because there is no recovery flow.
+5. Choose **Share link** on a file outside protected folders. Anyone with the link on this computer can download the current version for 24 hours without signing in. Replace or revoke it from the same menu. Trashing or protecting the containing folder revokes the link. External access requires a separate deployment.
+6. Open **Activity** for the last 100 recorded file changes, lock actions and link events. Use the theme toggle and list/grid controls to change the view.
 
-## Design and limits
+## Storage and privacy
 
+The launcher binds to the loopback interface only. This is a local demonstration. Keep it off the public internet. It allows registration and one signed-in session per account. Restarting the server ends sessions.
 
-Account data lives in ~/.folio/files.sqlite3 on the server computer. The 32 MB limit includes trash. Use the folder menu to set a password. Locks restrict app access. The database is not encrypted.
+The SQLite database lives at `~/.folio/files.sqlite3` (under the Windows user profile on Windows). Stop the server before copying it for backup. Passwords use salted PBKDF2 hashes. Folder locks control app access. Files are unencrypted on disk and accessible to anyone who can read the database. Keep independent backups.
+
+Each account holds up to 32 MiB or 1,500 items including trash. The server stores file contents as Base64 in the account record. The browser loads the entire unlocked workspace, so use small demo files. Reload before retrying if another tab changes the workspace.
 
 ## Browser test
 
-With Python installed, run `python -m pip install playwright`, then `python -m playwright install chromium` and `python smoke.py`. The test uses an isolated browser profile and a temporary local server.
+In the project environment with dependencies installed, run `python -m pip install playwright`, `python -m playwright install chromium` and `python smoke.py`. The test uses a temporary database and isolated Chromium profiles.
 
 ## Build history
 
 | Build | Changes |
 | --- | --- |
+| 008 | Added persistent sharing with expiring links, activity history, legacy imports and expanded account and file tests. |
 | 007 | Added accounts, private workspaces, profile editing and password-protected folders backed by Flask and SQLite. |
 | 006 | Added selection, cut, copy, paste, keyboard shortcuts, previews, text editing and ZIP tools. |
 | 005 | Added themes, file icons, storage meter, context menus, animated dialogs and notifications. |
