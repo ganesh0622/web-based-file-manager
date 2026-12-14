@@ -1,1 +1,23 @@
-# web-based-file-manager
+# Folio — Web-based file manager
+
+A single-user college project built with HTML, CSS, vanilla JavaScript and IndexedDB.
+
+## Run locally
+
+From the project folder run `python3 -m http.server 8000 --bind 127.0.0.1` and visit http://localhost:8000 in a modern browser. Use localhost or HTTPS for crypto.randomUUID.
+
+## Demo
+
+1. Create a folder, open it and drop in two files. Click a filename to download a copy.
+2. Star a file, rename it and reload. Search by name across folders or open Starred.
+3. Return to My files and trash the folder. Restore it from Trash to recover its contents.
+
+## Design and limits
+
+The HTTP server serves static assets only. Each IndexedDB record has a unique ID, parent folder ID, name, creation time, optional File object and star and trash flags. Folder deletion hides descendants until restoration. Permanent deletion removes the entire subtree in one transaction. Duplicate names are allowed.
+
+Data stays in the current browser profile and origin. Changing browser, hostname or port opens separate storage. Clearing site data or browser eviction can erase files. Keep backups. There is no login or device sync.
+
+## Browser test
+
+With Python installed, run `python -m pip install playwright`, then `python -m playwright install chromium` and `python smoke.py`. The test uses an isolated browser profile and a temporary local server.

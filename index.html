@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Folio · File manager</title>
+<link rel="stylesheet" href="style.css">
+<aside>
+<strong><i></i>Folio</strong>
+<nav>
+<button data-tab="My files">▤　 My files</button>
+<button data-tab="Starred">☆　 Starred</button>
+<button data-tab="Trash">♲　 Trash</button>
+</nav>
+<footer>Browser storage<p id="usage"></p></footer>
+</aside>
+<main>
+<header><input id="search" type="search" placeholder="Search all files and folders" aria-label="Search all files and folders"><span>●　Local workspace</span></header>
+<section><h1 id="title"></h1><button id="create">＋ New folder</button><button id="upload">↑　Upload files</button><input hidden type="file" multiple id="picker"></section>
+<div id="crumbs"></div>
+<section><b id="count"></b><select id="sort" aria-label="Sort by"><option>Name</option><option>Newest</option><option>Size</option></select></section>
+<div id="list"></div>
+<p id="hint">Drop files here to upload</p>
+</main>
+<script src="app.js"></script>
+</html>
