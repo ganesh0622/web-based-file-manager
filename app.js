@@ -29,9 +29,13 @@ async function api(url, data) {
 }
 window.addEventListener("unhandledrejection", (e) => toast(e.reason.message));
 function unpack(x) {
-  if (!x.file) return x;
-  const bytes = Uint8Array.from(atob(x.file.data), (c) => c.charCodeAt(0));
-  return { ...x, file: new File([bytes], x.name, { type: x.file.type }) };
+  if (x.file) x.file.source = x.id;
+  return x;
+}
+async function readFile(item) {
+  const response = await fetch("/content/" + encodeURIComponent(item.id));
+  if (!response.ok) throw Error("File unavailable. Reload your workspace.");
+  return new File([await response.blob()], item.name, { type: item.file.type });
 }
 async function load() {
   const data = await api("/state");
@@ -45,12 +49,12 @@ async function load() {
   $("profile").textContent = data.display;
   $("profile").title = "Profile · " + data.display;
   $("meter").value = (data.used / data.limit) * 100;
-  $("usage").textContent = bytes(data.used) + " of 32 MB";
+  $("usage").textContent = bytes(data.used) + " of 1 GiB";
   document.body.classList.remove("signedOut");
   render();
 }
 async function pack(x) {
-  if (!x.file) return x;
+  if (!x.file || x.file.source) return x;
   const bytes = new Uint8Array(await x.file.arrayBuffer());
   let binary = "";
   for (let i = 0; i < bytes.length; i += 32768)
@@ -66,7 +70,10 @@ async function save(records, remove = false) {
   if (!records.length) return;
   if (
     !remove &&
-    records.reduce((sum, x) => sum + (x.file?.size || 0), 0) > 33554432
+    records.reduce(
+      (sum, x) => sum + (x.file instanceof Blob ? x.file.size : 0),
+      0,
+    ) > 33554432
   )
     return toast("Selection exceeds 32 MB");
   const version = revision;
@@ -152,6 +159,7 @@ function ancestors(item) {
 }
 function go(view, id = null) {
   tab = view;
+  if (view === "Recent") $("sort").value = "Newest";
   parentId = id;
   $("search").value = "";
   render();
@@ -187,10 +195,9 @@ function tool(title, fn) {
 }
 function download(item) {
   const a = document.createElement("a");
-  a.href = URL.createObjectURL(item.file);
+  a.href = "/content/" + encodeURIComponent(item.id);
   a.download = item.name;
   a.click();
-  setTimeout(() => URL.revokeObjectURL(a.href), 30000);
 }
 async function edit(item) {
   const name = (
@@ -218,6 +225,7 @@ async function erase(item) {
 }
 function row(item) {
   const el = element("article", "");
+  dragItem(el, item);
   const file = item.file;
   const ext = item.name.includes(".")
     ? item.name.split(".").pop().slice(0, 4)
@@ -304,6 +312,8 @@ function render() {
     if (query && !x.name.toLowerCase().includes(query)) return false;
     if (tab === "Trash") return x.deleted;
     if (x.deleted) return false;
+    if (tab === "Recent") return !!x.file;
+    if (tab === "Shared") return x.shared;
     if (tab === "Starred") return x.star;
     if (tab === "Images") return x.file?.type.startsWith("image/");
     if (tab === "Media") return /^(audio|video)\//.test(x.file?.type);
@@ -313,6 +323,10 @@ function render() {
       );
     return query || x.parentId === parentId;
   });
+  if (tab === "Recent") {
+    visible.sort((a, b) => b.time - a.time);
+    visible.splice(30);
+  }
   visible.sort((a, b) => {
     if ($("sort").value === "Newest") return b.time - a.time;
     if ($("sort").value === "Size")
@@ -373,6 +387,8 @@ document.ondrop = (e) => {
 };
 
 const paths = {
+  clock: "M21 12A9 9 0 1 1 3 12A9 9 0 1 1 21 12M12 6V12L16 14",
+  link: "M9 15L15 9M7 12L5 14A4 4 0 0 0 11 20L14 17M10 7L13 4A4 4 0 0 1 19 10L17 12",
   folder: "M3 6Q3 4 5 4H10L13 7H21V19H3Z",
   Star: "M12 2L15 9L22 10L17 15L18 22L12 18L6 22L7 15L2 10L9 9Z",
   Trash: "M3 6H21M9 6V3H15V6M5 6L6 21H18L19 6M10 10V17M14 10V17",
@@ -614,7 +630,7 @@ $("note").onclick = async () => {
 };
 async function preview(item) {
   const modal = $("modal"),
-    file = item.file;
+    file = await readFile(item);
   const url = URL.createObjectURL(file);
   const buttons = element("div", "", "actions");
   let view;
@@ -678,6 +694,8 @@ async function preview(item) {
 async function compress(list = roots()) {
   if (tree(list).some((x) => x.protected))
     return toast("Remove folder protection before archiving");
+  if (tree(list).reduce((n, x) => n + (x.file?.size || 0), 0) > 20 * 1024 ** 2)
+    return toast("Compress up to 20 MiB at once");
   const entries = Object.create(null),
     paths = new Map();
   for (const x of tree(list)) {
@@ -691,7 +709,7 @@ async function compress(list = roots()) {
       paths.set(x.id, path);
     }
     entries[path] = x.file
-      ? new Uint8Array(await x.file.arrayBuffer())
+      ? new Uint8Array(await (await readFile(x)).arrayBuffer())
       : new Uint8Array();
   }
   const name = "Archive.zip";
@@ -864,5 +882,32 @@ function importLegacy() {
       ]);
       go("My files", folder.id);
     };
+  };
+}
+
+function dragItem(el, item) {
+  if (item.locked || tab === "Trash") return;
+  el.draggable = true;
+  el.ondragstart = (e) =>
+    e.dataTransfer.setData("application/x-folio", item.id);
+  if (item.file) return;
+  el.ondragover = (e) => {
+    if (e.dataTransfer.types.includes("application/x-folio")) {
+      e.preventDefault();
+      e.stopPropagation();
+      el.classList.add("target");
+    }
+  };
+  el.ondragleave = () => el.classList.remove("target");
+  el.ondrop = (e) => {
+    el.classList.remove("target");
+    const id = e.dataTransfer.getData("application/x-folio");
+    if (!id) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const list = selected.has(id) ? roots() : items.filter((x) => x.id === id);
+    if (!list.length || tree(list).some((x) => x.id === item.id))
+      return toast("Choose another folder");
+    save(list.map((x) => ({ ...x, parentId: item.id })));
   };
 }

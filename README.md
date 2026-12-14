@@ -1,8 +1,8 @@
 # Folio — Web-based file manager
 
-**[Build 008](#build-history)**
+**[Build 009](#build-history)**
 
-Folio is a college project built with HTML, CSS, JavaScript, Flask and SQLite. Each user signs into a private workspace on the computer running the server.
+Folio is a self-hosted personal file manager built with HTML, CSS, JavaScript, Flask and SQLite. Each user signs into a private workspace on the computer running the server.
 
 ![Folio showing a folder, an archive and an editable text file](preview.png)
 
@@ -43,7 +43,9 @@ The launcher binds to the loopback interface only. This is a local demonstration
 
 The SQLite database lives at `~/.folio/files.sqlite3` (under the Windows user profile on Windows). Stop the server before copying it for backup. Passwords use salted PBKDF2 hashes. Folder locks control app access. Files are unencrypted on disk and accessible to anyone who can read the database. Keep independent backups.
 
-Each account holds up to 32 MiB or 1,500 items including trash. The server stores file contents as Base64 in the account record. The browser loads the entire unlocked workspace, so use small demo files. Reload before retrying if another tab changes the workspace.
+Each account holds up to 1 GiB or 1,500 items including trash. The browser loads metadata first and fetches file contents on demand. Upload up to 32 MiB at a time. Recent shows the last 30 added or edited files. Shared lists active downloads. Drag files onto folders to move them. Reload if another tab changes the workspace.
+
+Before upgrading from Build 008, stop the old server and back up the database. Startup converts inline data to separate SQLite blobs in a transaction. Older versions require restoring the backup.
 
 ## Browser test
 
@@ -53,6 +55,7 @@ In the project environment with dependencies installed, run `python -m pip insta
 
 | Build | Changes |
 | --- | --- |
+| 009 | Moved contents to on-demand storage, raised account capacity to 1 GiB and added Recent, Shared and drag-to-move. |
 | 008 | Added persistent sharing with expiring links, activity history, legacy imports and expanded account and file tests. |
 | 007 | Added accounts, private workspaces, profile editing and password-protected folders backed by Flask and SQLite. |
 | 006 | Added selection, cut, copy, paste, keyboard shortcuts, previews, text editing and ZIP tools. |

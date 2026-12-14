@@ -25,7 +25,7 @@ class LocalHandler(WSGIRequestHandler):
 ROOT = Path(__file__).resolve().parent
 DB = Path(os.environ.get("FOLIO_DB", Path.home() / ".folio" / "files.sqlite3"))
 DB.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-LIMIT = 32 * 1024 * 1024
+LIMIT = 1024**3
 app = Flask(__name__, static_folder=None)
 app.config.update(
     SECRET_KEY=secrets.token_hex(32),
@@ -166,10 +166,66 @@ def hidden(records, x):
     return any(locked(a) for a in chain(records, x))
 
 
-def usage(records):
-    return sum(
-        len(base64.b64decode(x["file"]["data"])) for x in records.values() if x["file"]
+def store_blob(db, owner, data, mime):
+    key = secrets.token_hex(20)
+    db.execute("INSERT INTO blobs VALUES(?,?,?)", (owner, key, data))
+    return {"key": key, "type": mime, "size": len(data)}
+
+
+def migrate(db):
+    """Upgrade legacy inline data atomically, including trash and locked folders."""
+    db.execute("BEGIN IMMEDIATE")
+    db.execute(
+        "CREATE TABLE IF NOT EXISTS blobs(owner INTEGER, key TEXT, data BLOB NOT NULL, PRIMARY KEY(owner,key))"
     )
+    for uid, raw in db.execute("SELECT id,records FROM users").fetchall():
+        records = json.loads(raw)
+        changed = False
+        for x in records.values():
+            f = x.get("file")
+            if f and "data" in f:
+                x["file"] = store_blob(
+                    db, uid, base64.b64decode(f["data"], validate=True), f["type"]
+                )
+                changed = True
+        if changed:
+            db.execute(
+                "UPDATE users SET records=?, revision=revision+1 WHERE id=?",
+                (json.dumps(records), uid),
+            )
+    db.commit()
+
+
+def contents(owner, x):
+    row = g.db.execute(
+        "SELECT data FROM blobs WHERE owner=? AND key=?", (owner, x["file"]["key"])
+    ).fetchone()
+    if not row:
+        abort(404)
+    return row[0]
+
+
+@app.get("/content/<item>")
+def content(item):
+    need_user()
+    records = json.loads(g.user["records"])
+    x = records.get(item)
+    if not x or not x["file"] or hidden(records, x):
+        abort(404)
+    return send_file(
+        io.BytesIO(contents(g.user["id"], x)),
+        mimetype="application/octet-stream",
+        as_attachment=True,
+        download_name=x["name"],
+    )
+
+
+with sqlite3.connect(DB) as db:
+    migrate(db)
+
+
+def usage(records):
+    return sum(x["file"]["size"] for x in records.values() if x["file"])
 
 
 @app.get("/state")
@@ -204,7 +260,7 @@ def state():
     )
 
 
-def validate(raw):
+def validate(raw, records):
     try:
         x = {k: raw[k] for k in ("id", "name", "file", "time", "parentId")}
         if not isinstance(x["id"], str) or len(x["id"]) != 36:
@@ -224,10 +280,19 @@ def validate(raw):
         x.update(star=bool(raw.get("star")), deleted=bool(raw.get("deleted")))
         f = x["file"]
         if f is not None:
-            base64.b64decode(f["data"], validate=True)
+
             if not isinstance(f["type"], str) or len(f["type"]) > 128:
                 fail("Invalid type")
-            x["file"] = {"type": f["type"], "data": f["data"]}
+            if "data" in f:
+                data = base64.b64decode(f["data"], validate=True)
+                if len(data) > 32 * 1024**2:
+                    fail("32 MiB file limit")
+                x["file"] = store_blob(g.db, g.user["id"], data, f["type"])
+            else:
+                src = records.get(f["source"])
+                if not src or not src["file"] or hidden(records, src):
+                    fail("Source unavailable", 403)
+                x["file"] = src["file"]
         return x
     except (KeyError, ValueError, TypeError):
         fail("Invalid file data")
@@ -281,7 +346,9 @@ def change():
                     fail("Missing item")
                 # Validate deletion as a set below.
                 continue
-            x = validate(raw)
+            x = validate(raw, records)
+            if old and bool(old["file"]) != bool(x["file"]):
+                fail("Item type cannot change")
             if old and old.get("hash"):
                 x["hash"] = old["hash"]
             if not old:
@@ -303,7 +370,7 @@ def change():
             for raw in data["records"]:
                 records.pop(raw["id"], None)
         if len(records) > 1500 or usage(records) > LIMIT:
-            fail("Storage limit reached (32 MB or 1,500 items)")
+            fail("Storage limit reached (1 GiB or 1,500 items)")
         for x in records.values():
             list(chain(records, x))
     else:
@@ -334,6 +401,13 @@ def change():
                 "unprotect": "Removed folder password",
             }[action]
         )
+    live = {x["file"]["key"] for x in records.values() if x["file"]}
+    obsolete = [
+        (g.user["id"], r[0])
+        for r in g.db.execute("SELECT key FROM blobs WHERE owner=?", (g.user["id"],))
+        if r[0] not in live
+    ]
+    g.db.executemany("DELETE FROM blobs WHERE owner=? AND key=?", obsolete)
     g.db.execute(
         "UPDATE users SET records=?,revision=revision+1 WHERE id=?",
         (json.dumps(records), g.user["id"]),
@@ -404,7 +478,7 @@ def share():
 @app.get("/download/<token>")
 def shared(token):
     row = g.db.execute(
-        "SELECT item,records FROM links JOIN users ON users.id=links.owner WHERE digest=? AND expires>?",
+        "SELECT owner,item,records FROM links JOIN users ON users.id=links.owner WHERE digest=? AND expires>?",
         (hashlib.sha256(token.encode()).hexdigest(), time.time()),
     ).fetchone()
     if not row:
@@ -414,7 +488,7 @@ def shared(token):
     if not shareable(records, x):
         abort(404)
     return send_file(
-        io.BytesIO(base64.b64decode(x["file"]["data"])),
+        io.BytesIO(contents(row["owner"], x)),
         mimetype="application/octet-stream",
         as_attachment=True,
         download_name=x["name"],
@@ -429,7 +503,7 @@ def extract():
     if not x or not x["file"] or hidden(records, x):
         fail("File unavailable", 403)
     try:
-        archive = zipfile.ZipFile(io.BytesIO(base64.b64decode(x["file"]["data"])))
+        archive = zipfile.ZipFile(io.BytesIO(contents(g.user["id"], x)))
         files = archive.infolist()
         if len(files) > 300 or sum(f.file_size for f in files) > 20 * 1024 * 1024:
             fail("ZIP exceeds extraction limits")

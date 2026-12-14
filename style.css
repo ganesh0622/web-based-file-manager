@@ -692,3 +692,7 @@ header div {
     max-width: 110px;
   }
 }
+article.target {
+  outline: 2px solid #ef883d;
+  background: #ef883d22;
+}
