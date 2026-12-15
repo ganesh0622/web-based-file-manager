@@ -47,6 +47,7 @@ async function load() {
   transferOrigin = data.transferOrigin;
   items = data.items.map(unpack);
   if (!items.some((x) => x.id === parentId && !x.locked)) parentId = null;
+  $("location").onclick = () => showLocation(data.storageFolder);
   $("profile").textContent = data.display;
   $("profile").title = "Profile · " + data.display;
   $("meter").value = (data.used / data.limit) * 100;
@@ -115,6 +116,7 @@ $("profile").onclick = () => {
   modal.replaceChildren(
     element("h2", $("profile").textContent),
     element("p", "@" + login),
+    action("Storage folder", () => $("location").click()),
     action("Import browser files", importLegacy),
     action("Edit display name", async () => {
       modal.close();
@@ -517,6 +519,7 @@ function context(e, item) {
   }
   if (item.file) {
     menu.append(
+      action("File location", () => showLocation(item.diskPath, true)),
       action(item.shared ? "Replace link" : "Share link", () => share(item)),
     );
     if (item.shared)
@@ -1035,4 +1038,47 @@ function dragItem(el, item) {
       return toast("Choose another folder");
     save(list.map((x) => ({ ...x, parentId: item.id })));
   };
+}
+
+function showLocation(path, file = false) {
+  const modal = $("modal"),
+    field = element("input", "");
+  field.readOnly = true;
+  field.value = path;
+  field.setAttribute("aria-label", "Local path");
+  const copy = action(
+    "Copy path",
+    async () => {
+      try {
+        await navigator.clipboard.writeText(path);
+        copy.textContent = "Copied";
+      } catch {
+        field.select();
+        copy.textContent = "Select and copy manually";
+      }
+    },
+    "primary",
+  );
+  const controls = element("div", "", "actions");
+  controls.append(
+    action("Close", () => modal.close()),
+    copy,
+  );
+  modal.replaceChildren(
+    element("h2", file ? "File location" : "Storage folder"),
+    element(
+      "p",
+      file
+        ? "This is the original storage path on the server. Folio names may differ."
+        : "On the server computer, paste this path into File Explorer. New phone uploads appear in Incoming.",
+    ),
+    field,
+    element(
+      "p",
+      "Manage files in Folio. Moving or editing them on disk can break access.",
+    ),
+    controls,
+  );
+  if (!modal.open) modal.showModal();
+  field.select();
 }

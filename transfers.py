@@ -90,7 +90,7 @@ def install(
     need_user,
     log_event,
     usage,
-    store_blob,
+    store_file,
     limit,
     contents,
     shareable,
@@ -174,7 +174,7 @@ def install(
                 409,
             )
         new_id = str(uuid.uuid4())
-        f = store_blob(g.db, uid, data, upload.mimetype[:128])
+        f = store_file(g.db, uid, data, upload.mimetype[:128], name, incoming=True)
         records[new_id] = dict(
             id=new_id,
             parentId=None,
@@ -191,6 +191,7 @@ def install(
         g.db.execute("UPDATE inbox SET received=? WHERE owner=?", (new_id, uid))
         log_event("Received a file via one-time transfer")
         g.db.commit()
+        g.files_committed = True
         return recipient(
             "File sent", "The file is now in My files. You can close this page."
         )

@@ -15,5 +15,5 @@ if errorlevel 1 goto failed
 ".venv\Scripts\python.exe" serve.py
 if not errorlevel 1 exit /b
 :failed
-echo Check Python 3.10+ and internet access for first launch.
+echo Check the error above. For storage errors, verify the drive, permissions and disk space.
 pause

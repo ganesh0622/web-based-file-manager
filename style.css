@@ -742,3 +742,13 @@ dialog p {
     gap: 3px;
   }
 }
+#location {
+  padding: 8px 0;
+  font-size: 13px;
+  color: inherit;
+}
+@media (max-width: 780px) {
+  #location {
+    display: none;
+  }
+}

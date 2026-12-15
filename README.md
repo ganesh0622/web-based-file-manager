@@ -1,10 +1,47 @@
 # Folio — Web-based file manager
 
-**[Build 010](#build-history)**
+**[Build 011](#build-history)**
 
 Folio is a self-hosted personal file manager built with HTML, CSS, JavaScript, Flask and SQLite. Each user signs into a private workspace on the computer running the server.
 
 ![Folio showing a folder, an archive and an editable text file](preview.png)
+
+## Upgrade to folder storage
+
+**Stop older Folio servers first.** Make a separate copy of `%USERPROFILE%\.folio\files.sqlite3` before upgrading. Allow space for a database backup, the extracted files and SQLite's temporary journal. For an existing Build 010 database, Folio automatically saves a checked snapshot in `%USERPROFILE%\.folio\Backups` before converting the file data.
+
+By default, files live under `%USERPROFILE%\FolioStorage` on Windows or `~/FolioStorage` on macOS and Linux. To choose another drive, set the absolute path **before the first Build 011 launch**. From PowerShell in the new project folder, for example:
+
+```powershell
+$env:FOLIO_STORAGE = 'D:\FolioStorage'
+.\Start-Folio.bat
+```
+
+Use a private writable directory outside your repository. Folio remembers the selected path in SQLite. If the drive is disconnected or the configured path conflicts with the saved path, reconnect the original storage and restart. When using a custom `FOLIO_DB`, the default storage folder is next to that database.
+
+Select **Storage folder** in the sidebar or profile menu to copy the account path. Use **••• → File location** to find a particular file. An example account looks like this.
+
+```text
+FolioStorage/
+└── Account-1/
+    ├── Incoming/
+    ├── Documents/
+    ├── Images/
+    ├── Videos/
+    ├── Music/
+    ├── Archives/
+    └── Other/
+```
+
+New phone transfers appear in **Incoming** on disk and **My files** in Folio. Existing transfers have no source label, so migration groups them by extension along with other uploaded files. Unsupported extensions use `.bin` on disk. The original filename is preserved in Folio. Unique suffixes avoid collisions. Renames and moves update the virtual workspace. Copies can share physical content until edited.
+
+**Use Folio for changes.** Editing, renaming or moving managed files in Explorer can break access. Folio checks content against a SHA-256 checksum when reading. Adding files directly in Explorer does not import them. Folder passwords restrict access in the app only. Anyone with operating system access to the storage directory can read the files.
+
+### Backup and recovery
+
+After upgrading, stop Folio and back up **both** the SQLite database and the entire storage directory together. Restore both from the same snapshot to their original locations before restarting. Keep backups private. The automatic pre-upgrade snapshot includes all older content, even trash, and excludes later changes.
+
+If conversion fails, keep the original database, check free space and permissions, and retry. To roll back to Build 010, stop Folio, preserve the current files and database separately, then copy the pre-upgrade snapshot back as `files.sqlite3` and run Build 010. Never open the upgraded database with an older launcher.
 
 ## Run locally
 
@@ -66,11 +103,9 @@ On macOS or Linux, use the same private proxy and launch with `FOLIO_TRANSFER_UR
 
 The launcher binds to the loopback interface only. Keep the workspace off the public internet. It allows registration and one signed-in session per account. Restarting the server ends sessions.
 
-The SQLite database lives at `~/.folio/files.sqlite3` (under the Windows user profile on Windows). Stop the server before copying it for backup. Passwords use salted PBKDF2 hashes. Folder locks control app access. Files are unencrypted on disk and accessible to anyone who can read the database. Keep independent backups.
+Account metadata, folder structure and file references live at `~/.folio/files.sqlite3` (under the Windows user profile on Windows). Passwords use salted PBKDF2 hashes. Folder locks control app access. Files are unencrypted on disk and accessible to anyone with filesystem permission to read them. Keep independent backups.
 
 Each account holds up to 1 GiB or 1,500 items including trash. The browser loads metadata first and fetches file contents on demand. Upload up to 32 MiB at a time. Recent shows the last 30 added or edited files. Shared lists active downloads. Drag files onto folders to move them. Reload if another tab changes the workspace.
-
-Before upgrading from Build 008, stop the old server and back up the database. Startup converts inline data to separate SQLite blobs in a transaction. Older versions require restoring the backup.
 
 ## Tests
 
@@ -82,6 +117,7 @@ In the project environment with dependencies installed, run `python -m pip insta
 
 | Build | Changes |
 | --- | --- |
+| 011 | Added per-account disk folders, an Incoming folder for transfers, storage paths, backed-up migration and integrity checks. |
 | 010 | Added private QR transfers, single-use uploads, password-protected download links, expiry controls and download limits. |
 | 009 | Moved contents to on-demand storage, raised account capacity to 1 GiB and added Recent, Shared and drag-to-move. |
 | 008 | Added persistent sharing with expiring links, activity history, legacy imports and expanded account and file tests. |

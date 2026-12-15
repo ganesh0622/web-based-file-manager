@@ -2,6 +2,7 @@
 
 import base64, io, zipfile, zlib
 from threading import Thread
+import storage
 import transfers
 from flask import send_file
 import json
@@ -36,6 +37,7 @@ app.config.update(
     SESSION_COOKIE_NAME="folio_session",
     TRUSTED_HOSTS=["localhost", "127.0.0.1"],
 )
+storage.backup_legacy(DB)
 with sqlite3.connect(DB) as conn:
     conn.executescript("""
     CREATE TABLE IF NOT EXISTS history(owner INTEGER, stamp INTEGER, event TEXT);
@@ -70,6 +72,7 @@ def before():
         fail("Invalid request", 403)
     g.db = sqlite3.connect(DB, timeout=10)
     g.db.row_factory = sqlite3.Row
+    g.files = storage.Storage(STORAGE_ROOT)
     if recipient:
         return
     if request.method == "POST":
@@ -82,7 +85,9 @@ def before():
 @app.teardown_request
 def end(exc):
     if "db" in g:
-        g.db.close()
+        committed = g.get("files_committed", False)
+        g.pop("db").close()
+        g.files.finish(committed)
 
 
 @app.after_request
@@ -174,43 +179,23 @@ def hidden(records, x):
     return any(locked(a) for a in chain(records, x))
 
 
-def store_blob(db, owner, data, mime):
-    key = secrets.token_hex(20)
-    db.execute("INSERT INTO blobs VALUES(?,?,?)", (owner, key, data))
-    return {"key": key, "type": mime, "size": len(data)}
-
-
-def migrate(db):
-    """Upgrade legacy inline data atomically, including trash and locked folders."""
-    db.execute("BEGIN IMMEDIATE")
-    db.execute(
-        "CREATE TABLE IF NOT EXISTS blobs(owner INTEGER, key TEXT, data BLOB NOT NULL, PRIMARY KEY(owner,key))"
+@app.errorhandler(OSError)
+def disk_error(error):
+    app.logger.warning("Storage unavailable: %s", error)
+    return (
+        jsonify(
+            error="Check the Folio storage folder, available space and file integrity."
+        ),
+        503,
     )
-    for uid, raw in db.execute("SELECT id,records FROM users").fetchall():
-        records = json.loads(raw)
-        changed = False
-        for x in records.values():
-            f = x.get("file")
-            if f and "data" in f:
-                x["file"] = store_blob(
-                    db, uid, base64.b64decode(f["data"], validate=True), f["type"]
-                )
-                changed = True
-        if changed:
-            db.execute(
-                "UPDATE users SET records=?, revision=revision+1 WHERE id=?",
-                (json.dumps(records), uid),
-            )
-    db.commit()
+
+
+def store_file(db, owner, data, mime, name, incoming=False):
+    return g.files.write(db, owner, data, mime, name, incoming)
 
 
 def contents(owner, x):
-    row = g.db.execute(
-        "SELECT data FROM blobs WHERE owner=? AND key=?", (owner, x["file"]["key"])
-    ).fetchone()
-    if not row:
-        abort(404)
-    return row[0]
+    return g.files.read(g.db, owner, x["file"])
 
 
 @app.get("/content/<item>")
@@ -229,7 +214,12 @@ def content(item):
 
 
 with sqlite3.connect(DB) as db:
-    migrate(db)
+    default = (
+        DB.parent / "FolioStorage"
+        if "FOLIO_DB" in os.environ
+        else Path.home() / "FolioStorage"
+    )
+    STORAGE_ROOT = storage.migrate(db, default)
     transfers.setup(db)
 
 
@@ -252,12 +242,21 @@ def state():
             (g.user["id"], time.time()),
         )
     }
+    uid = g.user["id"]
+    g.files.prepare(uid)
+    paths = {
+        key: str(g.files.folder(uid) / relative)
+        for key, relative in g.db.execute(
+            "SELECT key,relative FROM file_index WHERE owner=?", (uid,)
+        )
+    }
     visible = []
     for x in records.values():
         if not hidden(records, x):
             visible.append(
                 dict(
                     {k: v for k, v in x.items() if k != "hash"},
+                    diskPath=paths.get(x["file"]["key"]) if x["file"] else None,
                     shared=shared_ids.get(x["id"]),
                     protected=bool(x.get("hash")),
                     locked=locked(x),
@@ -270,6 +269,7 @@ def state():
         revision=g.user["revision"],
         used=usage(records),
         limit=LIMIT,
+        storageFolder=str(g.files.folder(g.user["id"])),
         transferOrigin=transfers.ORIGIN,
     )
 
@@ -301,7 +301,7 @@ def validate(raw, records):
                 data = base64.b64decode(f["data"], validate=True)
                 if len(data) > 32 * 1024**2:
                     fail("32 MiB file limit")
-                x["file"] = store_blob(g.db, g.user["id"], data, f["type"])
+                x["file"] = store_file(g.db, g.user["id"], data, f["type"], name)
             else:
                 src = records.get(f["source"])
                 if not src or not src["file"] or hidden(records, src):
@@ -415,18 +415,13 @@ def change():
                 "unprotect": "Removed folder password",
             }[action]
         )
-    live = {x["file"]["key"] for x in records.values() if x["file"]}
-    obsolete = [
-        (g.user["id"], r[0])
-        for r in g.db.execute("SELECT key FROM blobs WHERE owner=?", (g.user["id"],))
-        if r[0] not in live
-    ]
-    g.db.executemany("DELETE FROM blobs WHERE owner=? AND key=?", obsolete)
+    g.files.release(g.db, g.user["id"], records)
     g.db.execute(
         "UPDATE users SET records=?,revision=revision+1 WHERE id=?",
         (json.dumps(records), g.user["id"]),
     )
     g.db.commit()
+    g.files_committed = True
     return jsonify(ok=True)
 
 
@@ -467,7 +462,7 @@ transfers.install(
     need_user,
     log_event,
     usage,
-    store_blob,
+    store_file,
     LIMIT,
     contents,
     shareable,
@@ -515,6 +510,7 @@ if __name__ == "__main__":
         )
         Thread(target=bridge.serve_forever, daemon=True).start()
     server = make_server("127.0.0.1", 8000, app, request_handler=LocalHandler)
+    print("Folio storage:", STORAGE_ROOT)
     print("Open http://localhost:8000 and press Ctrl+C here to stop.")
     webbrowser.open("http://localhost:8000/")
     server.serve_forever()

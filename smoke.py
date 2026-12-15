@@ -5,6 +5,7 @@ from tempfile import TemporaryDirectory
 
 temp = TemporaryDirectory()
 os.environ["FOLIO_DB"] = temp.name + "/test.sqlite3"
+os.environ.pop("FOLIO_STORAGE", None)
 os.environ.pop("FOLIO_TRANSFER_URL", None)
 from serve import app, make_server
 from threading import Thread
@@ -200,6 +201,9 @@ with sync_playwright() as pw:
     page.fill("textarea", "new text")
     page.click('[title="Save changes"]')
     page.locator("article").get_by_text("8 B", exact=False).first.wait_for()
+    page.click("#location")
+    assert "Account-" in page.input_value("#modal input")
+    page.click("[title=Close]")
     page.click("#receive")
     invitation = page.input_value("#modal input[readonly]")
     phone = guest.new_page()
@@ -212,6 +216,12 @@ with sync_playwright() as pw:
     phone.click("button")
     phone.get_by_text("File sent").wait_for()
     page.get_by_text("camera.txt").wait_for()
+    page.locator("article").filter(has_text="camera.txt").locator(
+        '[title="More actions"]'
+    ).click()
+    page.click('[title="File location"]')
+    assert "Incoming" in page.input_value("#modal input")
+    page.click("[title=Close]")
     assert guest.request.get(invitation).status == 404
     page.click("[data-tab=Recent]")
     page.get_by_text("camera.txt").wait_for()

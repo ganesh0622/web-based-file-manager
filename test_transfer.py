@@ -10,6 +10,7 @@ from werkzeug.test import Client
 
 temp = TemporaryDirectory()
 os.environ["FOLIO_DB"] = temp.name + "/files.sqlite3"
+os.environ.pop("FOLIO_STORAGE", None)
 os.environ["FOLIO_TRANSFER_URL"] = "https://box.example.test"
 from serve import app, DB
 from transfers import gateway
@@ -62,6 +63,10 @@ state = local.get("/state").json
 assert len(state["items"]) == 1
 item = state["items"][0]
 assert item["name"] == "file.txt"
+from pathlib import Path
+
+received = Path(item["diskPath"])
+assert received.parent.name == "Incoming" and received.read_bytes() == b"from phone"
 assert phone.get("/content/" + item["id"]).status_code == 404
 link = post("/share", id=item["id"], count=1, hours=1, password="example-password")
 path = urlsplit(link["url"]).path
